@@ -459,7 +459,12 @@ TEST_CASE_METHOD(SDLTestsFixture, "PS Joypad", "[SDL],[PS]") {
 
 TEST_CASE_METHOD(SDLTestsFixture, "XBOX Joypad", "[SDL]") {
   // Create the controller
-  auto joypad = std::move(*XboxOneJoypad::create());
+  DeviceDefinition device{.name = "Wolf X-Box One (virtual) pad",
+                          .vendor_id = 0x045E,
+                          .product_id = 0x02EA,
+                          .version = 0x0408,
+                          .device_phys = "inputtino/test/xbox"};
+  auto joypad = std::move(*XboxOneJoypad::create(device));
 
   std::this_thread::sleep_for(150ms);
 
@@ -613,4 +618,39 @@ TEST_CASE("Bluetooth CRC32", "[PS]") {
   auto crc2 = CRC32(&PS_INPUT_CRC32_SEED, 1, 0xFFFFFFFF);
   crc2 = CRC32(reinterpret_cast<unsigned char *>(buffer.data()), buffer.length(), crc2);
   REQUIRE(crc2 == 0x9498b398);
+}
+
+TEST_CASE("XBOX Joypad physical path", "[UINPUT]") {
+  DeviceDefinition device{.name = "Wolf Xbox metadata (virtual) pad",
+                          .vendor_id = 0x045E,
+                          .product_id = 0x02EA,
+                          .version = 0x0408};
+  SECTION("No physical path by default") {}
+  SECTION("Custom physical path") {
+    device.device_phys = "inputtino/test/xbox";
+  }
+
+  auto result = XboxOneJoypad::create(device);
+  REQUIRE(result);
+  auto &joypad = *result;
+  bool checked = false;
+  for (const auto &node : joypad.get_nodes()) {
+    if (std::filesystem::path(node).filename().string().find("event") != 0) {
+      continue;
+    }
+    const auto sys_path = std::filesystem::path("/sys/class/input") / std::filesystem::path(node).filename() / "device";
+    std::ifstream phys_file(sys_path / "phys");
+    REQUIRE(phys_file.is_open());
+    std::string phys;
+    std::getline(phys_file, phys);
+    REQUIRE(phys == device.device_phys);
+
+    std::ifstream name_file(sys_path / "name");
+    REQUIRE(name_file.is_open());
+    std::string name;
+    std::getline(name_file, name);
+    REQUIRE(name == device.name);
+    checked = true;
+  }
+  REQUIRE(checked);
 }
